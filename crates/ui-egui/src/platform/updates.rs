@@ -2,9 +2,9 @@
 //! `Updater`; this module supplies the suite and the quit path, and shows the result in
 //! `craft_update`'s `CheckResultDialog`.
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use craft_update::updater::{Action, CheckSource, Status, Updater};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use craft_update::{CheckResultDialog, CheckResultResponse};
 
 use crate::PdfCraftApp;
@@ -13,30 +13,32 @@ use crate::PdfCraftApp;
 pub const RELEASES_PAGE: &str = "https://github.com/storytold/pdfcraft/releases";
 
 /// Stands in for the network in tests.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub type UpdateSource = CheckSource;
 
+#[cfg_attr(any(target_arch = "wasm32", target_env = "ohos"), allow(dead_code))]
 pub(crate) struct Updates {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     updater: Updater,
     /// The Updates dialog is showing.
     pub(crate) open: bool,
     /// Ask for a newer release at start; the desktop app turns it on, so tests never reach the network.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     startup_check: bool,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     check_requested: bool,
 }
 
+#[cfg_attr(any(target_arch = "wasm32", target_env = "ohos"), allow(clippy::derivable_impls))]
 impl Default for Updates {
     fn default() -> Self {
         Self {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")),
             open: false,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             startup_check: false,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             check_requested: false,
         }
     }
@@ -44,25 +46,25 @@ impl Default for Updates {
 
 impl PdfCraftApp {
     /// Whether the app asks for a newer release on its first frame (off until the desktop app turns it on).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     pub fn set_startup_update_check(&mut self, on: bool) {
         self.updates.startup_check = on;
     }
 
     /// Replaces the network with `source` (tests).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     pub fn set_update_source(&mut self, source: UpdateSource) {
         self.updates.updater = Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_source(source);
     }
 
     /// Help ▸ Check for updates: ask for the latest release and show the outcome.
     pub fn check_for_updates(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
         {
             self.updates.open = true;
             self.updates.check_requested = true;
         }
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
         {
             self.open_url(RELEASES_PAGE);
         }
@@ -70,7 +72,7 @@ impl PdfCraftApp {
 
     /// Starts the checks and picks up their answers (each frame).
     pub(crate) fn poll_updates(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
         {
             let Some(ctx) = self.ctx.clone() else { return };
             let updates = &mut self.updates;
@@ -86,7 +88,7 @@ impl PdfCraftApp {
 
 /// The startup prompt, and the Updates dialog that answers Help ▸ Check for updates.
 pub(crate) fn dialog(app: &mut PdfCraftApp, ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         // The restart helper is scheduled before the app closes, so no update starts over unsaved work.
         let clean = app.first_dirty().is_none();
@@ -113,6 +115,6 @@ pub(crate) fn dialog(app: &mut PdfCraftApp, ctx: &egui::Context) {
             }
         }
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     let _ = (app, ctx);
 }

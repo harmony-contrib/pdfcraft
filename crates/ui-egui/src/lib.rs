@@ -11,7 +11,7 @@
 
 /// PdfCraft as craft-update knows it, with its 128 px icon and accent colour: the update
 /// prompt shows both, and an AppImage's menu entry gets the icon.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.pdfcraft.png")),
     accent: Some([0xb7, 0x02, 0x28]),
@@ -111,6 +111,8 @@ use dialogs::word_count_ui;
 pub use home::folders_ui;
 pub use hooks::{FailedInbox, HostDirtyFn, HostSaveFn, Inbox, OsEvent, OsEventsFn};
 use menus::tab_context;
+#[cfg(target_env = "ohos")]
+pub use os_clipboard::{OhosClipboardHooks, set_ohos_clipboard_hooks};
 use panels::all_tools_ui;
 use panels::comments_panel;
 use panels::format_text_ui;
@@ -126,6 +128,8 @@ pub use persist::units;
 #[cfg(not(target_arch = "wasm32"))]
 pub use persist::window_state;
 use platform::drag_pointer;
+#[cfg(target_env = "ohos")]
+pub use platform::drag_pointer::set_ohos_drag_pointer;
 #[cfg(not(target_arch = "wasm32"))]
 pub use platform::file_watch;
 #[cfg(target_os = "macos")]
@@ -135,6 +139,11 @@ pub use platform::motion;
 use platform::open_worker;
 #[cfg(not(target_arch = "wasm32"))]
 use platform::pickers;
+#[cfg(target_env = "ohos")]
+pub use platform::pickers::ohos::{
+    DialogHandler as OhosDialogHandler, DialogKind as OhosDialogKind, DialogRequest as OhosDialogRequest,
+    set_dialog_handler as set_ohos_dialog_handler,
+};
 pub use platform::portable;
 #[cfg(not(target_arch = "wasm32"))]
 use platform::system_fonts;

@@ -215,6 +215,16 @@ impl PdfCraftApp {
             self.pickers.deliver(target, paths.into_iter().map(PathBuf::from).collect(), then);
             return true;
         }
+        #[cfg(target_env = "ohos")]
+        if let Some(handler) = ohos::handler() {
+            let req = ohos::from_ask(&ask);
+            let started = self.pickers.spawn(target, self.ctx.clone(), async move { handler(req) }, then);
+            if !started {
+                self.pickers.showing.store(false, Ordering::SeqCst);
+                self.notify_tr("Couldn't show the file picker. Please try again.");
+            }
+            return started;
+        }
         // On macOS creating the future shows the panel; it must happen here, on the main thread.
         let ctx = self.ctx.clone();
         let one = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf()).into_iter().collect::<Vec<_>>();
@@ -288,6 +298,155 @@ impl PdfCraftApp {
         {
             self.show_picker(ask, target, then);
         }
+    }
+}
+
+/// OpenHarmony file-dialog bridge for [`Pickers`].
+///
+/// [`Pickers::spawn_worker`] runs the dialog handler on the `"file-picker"` worker thread,
+/// leaving the UI thread free to resolve the `DocumentViewPicker` N-API Promise.
+#[cfg(any(target_env = "ohos", test))]
+pub mod ohos {
+    use std::path::PathBuf;
+    #[cfg(target_env = "ohos")]
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use super::Ask;
+
+    /// Which system picker to open on OpenHarmony.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DialogKind {
+        OpenFile,
+        OpenFiles,
+        PickFolder,
+        SaveFile,
+    }
+
+    /// Parameters extracted from [`rfd::AsyncFileDialog`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DialogRequest {
+        pub kind: DialogKind,
+        pub title: Option<String>,
+        pub filters: Vec<(String, Vec<String>)>,
+        pub file_name: Option<String>,
+        pub directory: Option<PathBuf>,
+    }
+
+    /// Handler called on the `"file-picker"` worker thread to run an OpenHarmony file dialog.
+    #[cfg(target_env = "ohos")]
+    pub type DialogHandler = Arc<dyn Fn(DialogRequest) -> Vec<PathBuf> + Send + Sync>;
+
+    #[cfg(target_env = "ohos")]
+    static HANDLER: Mutex<Option<DialogHandler>> = Mutex::new(None);
+
+    /// Install the OpenHarmony file-dialog handler.
+    #[cfg(target_env = "ohos")]
+    pub fn set_dialog_handler(handler: DialogHandler) {
+        *HANDLER.lock().unwrap_or_else(PoisonError::into_inner) = Some(handler);
+    }
+
+    #[cfg(target_env = "ohos")]
+    pub(super) fn handler() -> Option<DialogHandler> {
+        HANDLER.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(super) fn from_ask(ask: &Ask) -> DialogRequest {
+        let (kind, dialog) = match ask {
+            Ask::File(d) => (DialogKind::OpenFile, d),
+            Ask::Files(d) => (DialogKind::OpenFiles, d),
+            Ask::Folder(d) => (DialogKind::PickFolder, d),
+            Ask::Save(d) => (DialogKind::SaveFile, d),
+        };
+        parse_dialog(kind, dialog)
+    }
+
+    pub(super) fn parse_dialog(kind: DialogKind, dialog: &rfd::AsyncFileDialog) -> DialogRequest {
+        let debug = format!("{dialog:?}");
+        let mut filters = Vec::new();
+        let mut directory = None;
+        let mut file_name = None;
+        let mut title = None;
+
+        if let Some((_, after_filters_start)) = debug.split_once("filters: [")
+            && let Some((filters_body, rest)) = after_filters_start.split_once("], starting_directory: ")
+        {
+            let mut rem = filters_body;
+            while let Some((_, after_name)) = rem.split_once("Filter { name: ") {
+                let Some((name, after_name_str)) = parse_debug_str(after_name) else { break };
+                let Some((_, after_exts)) = after_name_str.split_once(", extensions: [") else { break };
+                let mut exts = Vec::new();
+                let mut ext_rem = after_exts.trim_start();
+                while ext_rem.starts_with('"') {
+                    let Some((ext, next)) = parse_debug_str(ext_rem) else { break };
+                    exts.push(ext);
+                    ext_rem = next.trim_start().strip_prefix(',').unwrap_or(next).trim_start();
+                }
+                filters.push((name, exts));
+                rem = ext_rem;
+            }
+            if let Some((dir, after_dir)) = parse_opt_debug_str(rest) {
+                directory = dir.map(PathBuf::from);
+                if let Some(after_fn_label) = after_dir.strip_prefix(", file_name: ")
+                    && let Some((fname, after_fn)) = parse_opt_debug_str(after_fn_label)
+                {
+                    file_name = fname;
+                    if let Some(after_title_label) = after_fn.strip_prefix(", title: ")
+                        && let Some((t, _)) = parse_opt_debug_str(after_title_label)
+                    {
+                        title = t;
+                    }
+                }
+            }
+        }
+
+        DialogRequest { kind, title, filters, file_name, directory }
+    }
+
+    fn parse_opt_debug_str(s: &str) -> Option<(Option<String>, &str)> {
+        if let Some(rest) = s.strip_prefix("None") {
+            return Some((None, rest));
+        }
+        let inner = s.strip_prefix("Some(")?;
+        let (val, rest) = parse_debug_str(inner)?;
+        let rest = rest.strip_prefix(')')?;
+        Some((Some(val), rest))
+    }
+
+    fn parse_debug_str(s: &str) -> Option<(String, &str)> {
+        let s = s.strip_prefix('"')?;
+        let mut chars = s.char_indices();
+        let mut out = String::new();
+        while let Some((idx, ch)) = chars.next() {
+            match ch {
+                '"' => return Some((out, s.get(idx + 1..)?)),
+                '\\' => match chars.next()?.1 {
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    '0' => out.push('\0'),
+                    '\\' => out.push('\\'),
+                    '"' => out.push('"'),
+                    '\'' => out.push('\''),
+                    'u' => {
+                        if chars.next()?.1 != '{' {
+                            return None;
+                        }
+                        let mut hex = String::new();
+                        loop {
+                            let c = chars.next()?.1;
+                            if c == '}' {
+                                break;
+                            }
+                            hex.push(c);
+                        }
+                        out.push(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)?);
+                    }
+                    other => out.push(other),
+                },
+                other => out.push(other),
+            }
+        }
+        None
     }
 }
 
@@ -511,5 +670,21 @@ mod tests {
         let toast = app.toast.as_ref().map(|(m, _)| m.clone()).unwrap_or_default();
         assert!(toast.contains("internal error"), "the user is told: {toast:?}");
         assert!(!app.pickers.showing.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn ohos_dialog_request_extracts_rfd_fields() {
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title("Save \"Quote\" & 中文")
+            .add_filter("PDF", &["pdf", "fdf"])
+            .add_filter("Images", &["png"])
+            .set_file_name("report.pdf")
+            .set_directory("/storage/Users/currentUser/Documents");
+        let req = ohos::from_ask(&Ask::Save(dialog));
+        assert_eq!(req.kind, ohos::DialogKind::SaveFile);
+        assert_eq!(req.title.as_deref(), Some("Save \"Quote\" & 中文"));
+        assert_eq!(req.filters, vec![("PDF".into(), vec!["pdf".into(), "fdf".into()]), ("Images".into(), vec!["png".into()])]);
+        assert_eq!(req.file_name.as_deref(), Some("report.pdf"));
+        assert_eq!(req.directory.as_deref(), Some(std::path::Path::new("/storage/Users/currentUser/Documents")));
     }
 }

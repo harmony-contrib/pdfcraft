@@ -241,6 +241,12 @@ fn candidates(script: Script, family: ChineseFamily, bold: bool) -> Vec<Candidat
         let mut dirs = vec![PathBuf::from("/System/Library/Fonts")];
         dirs.extend(macos_font_asset_dirs().iter().cloned());
         names.iter().flat_map(|f| dirs.iter().map(move |d| d.join(f))).collect()
+    } else if cfg!(target_env = "ohos") {
+        let names: &[&str] = match script {
+            Script::TraditionalChinese => &["HarmonyOS_Sans_TC.ttf", "HarmonyOS_Sans_SC.ttf"],
+            Script::Japanese | Script::SimplifiedChinese | Script::Korean => &["HarmonyOS_Sans_SC.ttf", "HarmonyOS_Sans_TC.ttf"],
+        };
+        names.iter().map(|f| PathBuf::from("/system/fonts").join(f)).collect()
     } else {
         let names: &[&str] = match script {
             Script::Korean => {

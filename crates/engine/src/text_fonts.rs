@@ -23,6 +23,8 @@ pub fn installed_directories() -> Vec<PathBuf> {
             dirs.push(PathBuf::from(local).join("Microsoft/Windows/Fonts"));
         }
         dirs
+    } else if cfg!(target_env = "ohos") {
+        vec![PathBuf::from("/system/fonts")]
     } else {
         let mut dirs = vec![PathBuf::from("/usr/share/fonts"), PathBuf::from("/usr/local/share/fonts")];
         if let Some(home) = home {

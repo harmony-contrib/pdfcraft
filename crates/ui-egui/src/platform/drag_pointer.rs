@@ -35,7 +35,27 @@ pub(crate) fn in_window(ctx: &egui::Context) -> Option<egui::Pos2> {
     (pos.x.is_finite() && pos.y.is_finite()).then_some(pos)
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(target_env = "ohos")]
+type DragPointerFn = Box<dyn Fn(&egui::Context) -> Option<egui::Pos2> + Send + Sync>;
+
+#[cfg(target_env = "ohos")]
+static OHOS_DRAG_POINTER: std::sync::Mutex<Option<DragPointerFn>> = std::sync::Mutex::new(None);
+
+/// Install the OpenHarmony drag-pointer lookup used by [`in_window`].
+#[cfg(target_env = "ohos")]
+pub fn set_ohos_drag_pointer(f: impl Fn(&egui::Context) -> Option<egui::Pos2> + Send + Sync + 'static) {
+    let mut slot = OHOS_DRAG_POINTER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    *slot = Some(Box::new(f));
+}
+
+/// The pointer in this window's coordinates (egui points), when the system can tell.
+#[cfg(target_env = "ohos")]
+pub(crate) fn in_window(ctx: &egui::Context) -> Option<egui::Pos2> {
+    let slot = OHOS_DRAG_POINTER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    slot.as_ref().and_then(|f| f(ctx))
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_env = "ohos")))]
 pub(crate) fn in_window(_ctx: &egui::Context) -> Option<egui::Pos2> {
     None
 }

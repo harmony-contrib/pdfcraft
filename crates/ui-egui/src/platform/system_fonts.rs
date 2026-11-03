@@ -345,6 +345,10 @@ fn han_candidates(traditional: bool) -> Vec<PathBuf> {
             &["PingFang.ttc", "Hiragino Sans GB.ttc", "STHeiti Light.ttc", "STHeiti Medium.ttc"]
         };
         files.iter().map(|f| Path::new("/System/Library/Fonts").join(f)).collect()
+    } else if cfg!(target_env = "ohos") {
+        let files: &[&str] =
+            if traditional { &["HarmonyOS_Sans_TC.ttf", "HarmonyOS_Sans_SC.ttf"] } else { &["HarmonyOS_Sans_SC.ttf", "HarmonyOS_Sans_TC.ttf"] };
+        files.iter().map(|f| Path::new("/system/fonts").join(f)).collect()
     } else {
         unix_fonts(&[
             "truetype/wqy/wqy-microhei.ttc",
@@ -409,8 +413,18 @@ fn unix_fonts(files: &'static [&'static str]) -> Vec<PathBuf> {
 }
 
 fn unix_candidates(files: &[&str], installed: &[PathBuf]) -> Vec<PathBuf> {
-    let mut paths: Vec<_> =
-        ["/usr/share/fonts", "/usr/local/share/fonts"].iter().flat_map(|dir| files.iter().map(move |f| Path::new(dir).join(f))).collect();
+    let mut paths = Vec::new();
+    if cfg!(target_env = "ohos") {
+        for file in files {
+            if let Some(name) = Path::new(file).file_name() {
+                let candidate = Path::new("/system/fonts").join(name);
+                if !paths.contains(&candidate) {
+                    paths.push(candidate);
+                }
+            }
+        }
+    }
+    paths.extend(["/usr/share/fonts", "/usr/local/share/fonts"].iter().flat_map(|dir| files.iter().map(move |f| Path::new(dir).join(f))));
     // Fontconfig may point into /nix/store or a user's font directory. Keep the existing
     // candidate names and their preference order; this does not select arbitrary fonts.
     for file in files {
