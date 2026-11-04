@@ -142,3 +142,11 @@ is built in memory.
 | #5178 | Read OpenType-wrapped CFF programs for embedded simple fonts. | `open_type_cff_simple_font` |
 | #5199 | Preserve gray under nonseparable Color blending in vello_cpu. | `nonseparable_gray` |
 | #5228 | Blend supported isolated DeviceCMYK groups in their ink space. | `raster::tests::isolated_cmyk_groups` |
+
+## Git consumers
+
+The patched packages explicitly depend on their patched siblings in this directory.
+A consumer selecting one of these packages through an immutable PdfCraft Git revision
+therefore keeps the complete renderer/parser chain. Cargo does not inherit this
+workspace's top-level `[patch.crates-io]` table into a dependent workspace, so relying
+only on that table would silently select unpatched registry siblings.
