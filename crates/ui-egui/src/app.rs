@@ -31,6 +31,11 @@ impl Default for PdfCraftApp {
 }
 
 impl PdfCraftApp {
+    /// Display name for a host or the standalone application.
+    pub fn app_name(&self) -> &'static str {
+        self.branding.map_or("PdfCraft", |branding| branding.name)
+    }
+
     /// The window's title and, on the web, the page's, from the active document (#3640). Done in
     /// `logic` too, which also runs while the window or browser tab is hidden: a document opened
     /// then (a `?file=` download finishing) still names the page an embedding host reads.
@@ -42,7 +47,7 @@ impl PdfCraftApp {
         let mark = if dirty { " •" } else { "" };
         let titled = |name: Option<String>| {
             name.or_else(|| self.combine_showing().then(|| tl!("Combine files").to_owned()))
-                .map_or_else(|| "PdfCraft".to_owned(), |name| format!("{name}{mark} — PdfCraft"))
+                .map_or_else(|| self.app_name().to_owned(), |name| format!("{name}{mark} — {}", self.app_name()))
         };
         let title = titled(self.active.and_then(|i| crate::canvas::tab_label(self, i)));
         // The web page's title is what an embedding host reads to tell which file opened, so it
@@ -65,6 +70,7 @@ impl PdfCraftApp {
     /// Construct an application with the default session, panels, theme and control state.
     pub fn new() -> Self {
         Self {
+            branding: None,
             session: Session::new(),
             views: Vec::new(),
             closed_tabs: Vec::new(),
@@ -698,5 +704,20 @@ impl eframe::App for PdfCraftApp {
             control.finish_frame(&ctx, self);
             self.control = Some(control);
         }
+    }
+}
+
+#[cfg(test)]
+mod host_branding_tests {
+    #[test]
+    fn embedding_identity_controls_window_and_page_titles() {
+        let mut app = super::PdfCraftApp::new();
+        let ctx = egui::Context::default();
+        app.sync_titles(&ctx);
+        assert_eq!(app.window_title, "PdfCraft");
+        app.branding = Some(crate::Branding { name: "Host PDF", icon_png: &[], attribution: "Upstream contributors" });
+        app.sync_titles(&ctx);
+        assert_eq!(app.window_title, "Host PDF");
+        assert_eq!(app.page_title, "Host PDF");
     }
 }

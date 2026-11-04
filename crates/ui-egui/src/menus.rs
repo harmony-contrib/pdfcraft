@@ -20,9 +20,6 @@ use crate::{PdfCraftApp, RightPanel};
 
 pub(super) mod tab_context;
 
-/// The app's name in the menus the layouts write (About, Hide, Quit).
-pub(crate) const APP_NAME: &str = "PdfCraft";
-
 /// The top bar's width after the menus: the mode tabs, the search box and the buttons.
 const ROW_AFTER_MENUS: f32 = 720.0;
 /// The narrowest the menu bar gets: one "Menu" title.
@@ -268,8 +265,8 @@ fn translate(english: &'static str) -> String {
 }
 
 /// The layouts' own labels (About, Quit, Window…) through the app's translations.
-pub(crate) fn layout_options() -> LayoutOptions<'static> {
-    LayoutOptions { label: &translate, ..LayoutOptions::new(APP_NAME) }
+pub(crate) fn layout_options(name: &'static str) -> LayoutOptions<'static> {
+    LayoutOptions { label: &translate, ..LayoutOptions::new(name) }
 }
 
 impl PdfCraftApp {
@@ -573,7 +570,7 @@ impl PdfCraftApp {
     /// couldn't be installed), where the top bar starts. Runs the commands chosen.
     pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let bar = craft_menu::layout(&self.menu_bar(&ctx), Target::current(), &layout_options()).bar;
+        let bar = craft_menu::layout(&self.menu_bar(&ctx), Target::current(), &layout_options(self.app_name())).bar;
         let gate = self.menu_gate(&ctx);
         // The mode tabs, search and buttons follow the bar in the same row: it takes its titles'
         // width, less when the row is short, where the menus that don't fit move into its "⋯".
@@ -595,7 +592,7 @@ impl PdfCraftApp {
     #[cfg(target_os = "macos")]
     pub fn install_native_menu(&mut self, ctx: &egui::Context) -> bool {
         crate::i18n::set_current(crate::i18n::Lang::from_pref(&self.language));
-        let bar = craft_menu::mac_layout(&self.menu_bar(ctx), &layout_options()).bar;
+        let bar = craft_menu::mac_layout(&self.menu_bar(ctx), &layout_options(self.app_name())).bar;
         // The Window menu lists the open documents itself, so AppKit's window list stays off.
         self.native_menu = craft_menu::mac::install_with(ctx, &bar, craft_menu::mac::MacOptions::default().window_list(false));
         self.native_menu.is_some()
@@ -616,7 +613,7 @@ impl PdfCraftApp {
         if self.native_menu.is_none() {
             return;
         }
-        let layout = craft_menu::mac_layout(&self.menu_bar(ctx), &layout_options());
+        let layout = craft_menu::mac_layout(&self.menu_bar(ctx), &layout_options(self.app_name()));
         let gate = self.menu_gate(ctx);
         if let Some(native) = self.native_menu.as_mut() {
             native.set_gate(gate);
@@ -659,7 +656,7 @@ mod tests {
     }
 
     fn linux(app: &PdfCraftApp, ctx: &egui::Context) -> MenuBar {
-        craft_menu::layout(&app.menu_bar(ctx), Target::Linux, &layout_options()).bar
+        craft_menu::layout(&app.menu_bar(ctx), Target::Linux, &layout_options(app.app_name())).bar
     }
 
     fn item<'b>(bar: &'b MenuBar, command: &CommandRef) -> &'b Item {
@@ -770,7 +767,7 @@ mod tests {
         app.run_menu_command(&ctx, &CommandRef::with_params(DOCUMENT, serde_json::json!({ "index": 0 })));
         assert_eq!(app.active, Some(0));
         // The macOS layout lists them once too.
-        let mac = craft_menu::mac_layout(&app.menu_bar(&ctx), &layout_options()).bar;
+        let mac = craft_menu::mac_layout(&app.menu_bar(&ctx), &layout_options(app.app_name())).bar;
         let listed = mac.items().iter().filter(|it| it.command.id == DOCUMENT).count();
         assert_eq!(listed, 2);
         app.recent.clear();

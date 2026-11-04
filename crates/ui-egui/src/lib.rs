@@ -73,6 +73,7 @@ pub use recovery::{AUTOSAVE_SECS, RecoveryMeta, RecoveryStore};
 use theme::{ThemeKind, ThemePreference};
 
 mod app;
+mod branding;
 mod hooks;
 mod persist;
 mod platform;
@@ -258,7 +259,17 @@ struct PendingOpen {
     display_override: Option<(canvas::PageLayout, bool)>,
 }
 
+/// Identity supplied by an independent application embedding the PDF workbench.
+#[derive(Clone, Copy, Debug)]
+pub struct Branding {
+    pub name: &'static str,
+    pub icon_png: &'static [u8],
+    pub attribution: &'static str,
+}
+
 pub struct PdfCraftApp {
+    /// `None` keeps the original application's identity and community links.
+    pub branding: Option<Branding>,
     /// Tools side and pane widths; which panes are open is `left_open` and `right`.
     pub side_panels: side_panels::SidePanels,
     pub session: Session,

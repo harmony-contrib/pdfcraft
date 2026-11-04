@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 rust-version = "1.95"
 
+[features]
+# Distributors of modified applications must not embed ArtCraft trademarks.
+unbranded = []
+
 [lints]
 workspace = true
 

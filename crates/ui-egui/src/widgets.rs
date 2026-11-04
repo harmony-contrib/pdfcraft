@@ -603,6 +603,7 @@ pub fn progress_notice(app: &PdfCraftApp, ctx: &egui::Context) -> bool {
 }
 
 /// The ArtCraft wordmark (Storyteller's brand, docs/brand/; not open source), sized to `height`.
+#[cfg(not(feature = "unbranded"))]
 pub fn artcraft_logo(ui: &mut egui::Ui, height: f32) -> Response {
     let dark = ui.visuals().dark_mode;
     let (uri, bytes): (&str, &'static [u8]) = if dark {
@@ -614,12 +615,25 @@ pub fn artcraft_logo(ui: &mut egui::Ui, height: f32) -> Response {
 }
 
 /// The ArtCraft mark (brand blue, works on light and dark), `size` points square.
+#[cfg(not(feature = "unbranded"))]
 pub fn artcraft_mark(ui: &mut egui::Ui, size: f32) -> Response {
     ui.add(
         egui::Image::from_bytes("bytes://artcraft-mark.svg", include_bytes!("../../../docs/brand/artcraft-mark.svg"))
             .fit_to_exact_size(vec2(size, size))
             .alt_text("ArtCraft"),
     )
+}
+
+/// A modified distribution omits the restricted trademark assets entirely.
+#[cfg(feature = "unbranded")]
+pub fn artcraft_logo(ui: &mut egui::Ui, _height: f32) -> Response {
+    ui.label("PdfCraft")
+}
+
+/// Keep the layout intact without embedding a trademark asset.
+#[cfg(feature = "unbranded")]
+pub fn artcraft_mark(ui: &mut egui::Ui, size: f32) -> Response {
+    ui.allocate_response(vec2(size, size), Sense::hover())
 }
 
 /// Buttons for every community link (`pdfcraft_engine::links`), Discord first and prominent.

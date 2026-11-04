@@ -76,14 +76,14 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::NONE.inner_margin(egui::Margin { left: 36, right: 36, top: 28, bottom: 28 }).show(ui, |ui| {
-            ui.label(egui::RichText::new(tl!("Welcome to PdfCraft")).font(theme::semibold(24.0)));
+            ui.label(egui::RichText::new(tl!("Welcome to PdfCraft").replace("PdfCraft", app.app_name())).font(theme::semibold(24.0)));
             ui.label(
                 egui::RichText::new(tl!("An open-source PDF workbench — local, private, and scriptable."))
                     .color(t.text_muted)
                     .font(theme::regular(14.0)),
             );
             ui.add_space(14.0);
-            if !app.community_card_closed {
+            if app.branding.is_none() && !app.community_card_closed {
                 egui::Frame::NONE
                     .fill(t.card)
                     .stroke(Stroke::new(1.0, t.border))
@@ -202,7 +202,12 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                 });
                 ui.add_space(8.0);
                 if app.recent.is_empty() {
-                    ui.label(egui::RichText::new(tl!("Files you open in PdfCraft appear here. Drop a PDF anywhere to open it.")).color(t.text_muted));
+                    ui.label(
+                        egui::RichText::new(
+                            tl!("Files you open in PdfCraft appear here. Drop a PDF anywhere to open it.").replace("PdfCraft", app.app_name()),
+                        )
+                        .color(t.text_muted),
+                    );
                 }
             }
             let mut open = None;
@@ -269,8 +274,11 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             ui.add_space(20.0);
             widgets::section_title(ui, tl!("Privacy"));
             ui.label(
-                egui::RichText::new(tl!("PdfCraft works offline. No telemetry, no account, and no cloud processing unless you add a provider."))
-                    .color(t.text_muted),
+                egui::RichText::new(
+                    tl!("PdfCraft works offline. No telemetry, no account, and no cloud processing unless you add a provider.")
+                        .replace("PdfCraft", app.app_name()),
+                )
+                .color(t.text_muted),
             );
         });
     });
@@ -295,6 +303,20 @@ mod tests {
             },
             app,
         )
+    }
+
+    #[test]
+    fn embedding_home_uses_host_identity_without_upstream_community() {
+        use egui_kittest::kittest::Queryable;
+        let mut h = review_home_harness();
+        h.run_steps(3);
+        assert!(h.query_by_label("Welcome to PdfCraft").is_some());
+        assert!(h.query_by_label("Join the ArtCraft community").is_some());
+        h.state_mut().branding = Some(crate::Branding { name: "Host PDF", icon_png: &[], attribution: "Upstream contributors" });
+        h.run_steps(3);
+        assert!(h.query_by_label("Welcome to Host PDF").is_some());
+        assert!(h.query_by_label("Welcome to PdfCraft").is_none());
+        assert!(h.query_by_label("Join the ArtCraft community").is_none());
     }
 
     #[test]
