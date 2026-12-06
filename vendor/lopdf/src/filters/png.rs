@@ -95,7 +95,10 @@ pub fn decode_frame(content: &[u8], bpp: usize, bytes_per_row: usize) -> Result<
     // than the data can never be read (`read_exact` below fails). Refuse it before allocating:
     // a fuzzed `/Columns 4294967295` allocated two 4 GiB rows here.
     if bytes_per_row >= content.len() {
-        return Err(Error::new(ErrorKind::InvalidData, "PNG predictor row is longer than the data"));
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "PNG predictor row is longer than the data",
+        ));
     }
     let mut previous = Vec::new();
     previous.try_reserve(bytes_per_row)?;

@@ -53,9 +53,10 @@ impl log::Log for OhosLogger {
 fn install_logger() -> Option<&'static crate::logging::AppLogger> {
     static LOGGER: OnceLock<OhosLogger> = OnceLock::new();
     let spec = std::env::var("RUST_LOG").ok().filter(|s| !s.trim().is_empty());
-    let filter = crate::logging::Filter::parse(spec.as_deref().unwrap_or(crate::logging::DEFAULT_FILTER));
+    let names = crate::logging::LogNames::new("pdfcraft");
+    let filter = crate::logging::Filter::parse(spec.as_deref().unwrap_or(&names.default_filter()));
     let max = filter.max();
-    let logger = LOGGER.get_or_init(|| OhosLogger(crate::logging::AppLogger::new(filter, true)));
+    let logger = LOGGER.get_or_init(|| OhosLogger(crate::logging::AppLogger::new(names, filter, true)));
     log::set_logger(logger).ok()?;
     log::set_max_level(max);
     Some(&logger.0)
@@ -312,7 +313,16 @@ pub fn start(ability: OpenHarmonyApp) -> Result<(), String> {
                     Ok(ep) => {
                         let control_path = directory.join("control.json");
                         let json = serde_json::json!({ "port": ep.port, "token": ep.token, "pid": std::process::id() }).to_string();
-                        if let Err(e) = std::fs::write(&control_path, json) {
+                        // NamedTempFile stages at 0600; persist replaces even a stale, wider-mode file atomically.
+                        let written = (|| -> std::io::Result<()> {
+                            use std::io::Write as _;
+                            let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+                            file.write_all(json.as_bytes())?;
+                            file.as_file().sync_all()?;
+                            file.persist(&control_path)?;
+                            Ok(())
+                        })();
+                        if let Err(e) = written {
                             log::warn!("could not write control file {}: {e}", control_path.display());
                         } else {
                             log::info!("UI control channel on 127.0.0.1:{} (connection details in {})", ep.port, control_path.display());
