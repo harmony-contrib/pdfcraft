@@ -326,8 +326,8 @@ mod tests {
 
     /// The footer's Clear all and Redact all are disabled until there is a mark. Redact all is the accent pill, as
     /// Acrobat's is: enabled it fills with the accent, while disabled the shared `Button` dims that fill and takes the
-    /// muted disabled ink. The old hand-drawn `pill_button_marked` skipped the enabled check and kept the accent
-    /// fill and normal ink, so a disabled Redact all looked pressable.
+    /// muted disabled ink. An earlier hand-drawn pill skipped the enabled check and kept the accent fill and normal ink,
+    /// so a disabled Redact all looked pressable.
     #[test]
     fn disabled_pill_uses_muted_palette() {
         assert!(!marks_actionable(0), "no marks: Clear all and Redact all cannot run");
