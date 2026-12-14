@@ -323,6 +323,37 @@ pub(crate) fn footer(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
 mod tests {
     use super::{REDACT_ALL_VARIANT, marks_actionable};
     use craft::theme::Rgba;
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT as _, Queryable};
+
+    use crate::LeftPanel;
+
+    /// The footer's real buttons take their enabled state from the open document's marks: a document without one
+    /// shows Clear all and Redact all disabled, so a press cannot run the command. This is the wiring the palette
+    /// test above cannot see.
+    #[test]
+    fn footer_buttons_are_disabled_until_the_document_has_a_mark() {
+        let wake = craft::host::Wake::none();
+        let (intake, _) = craft::platform::open::FileIntake::new(wake.clone());
+        let clipboard = craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::EventClipboard::new(|| 0, |_| Ok(0)));
+        let watch = craft::platform::watch::FileWatch::new(wake.clone()).inline();
+        let services = crate::AppServices::new(wake, clipboard, None, None, intake, watch);
+        let info = craft::host::AppInfo { id: "pdfcraft", name: "PdfCraft", version: "0" };
+        let mut app = crate::PdfCraftApp::with_host(std::sync::Arc::new(craft::host::Host::builder(info).build()), services);
+        let ctx = egui::Context::default();
+        crate::PdfCraftApp::install_runtime(&ctx);
+        let bytes = pdfcraft_engine::Session::new().create_from_text("t", "Hello").unwrap().to_vec();
+        app.open_bytes(&ctx, "a.pdf", None, bytes).unwrap();
+        app.left = LeftPanel::Tool("redact");
+        assert_eq!(app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|d| d.redaction_marks()), Some(0));
+
+        let mut h = Harness::new_ui_state(|ui, app: &mut crate::PdfCraftApp| super::footer(app, ui), app);
+        h.run_steps(2);
+        for label in ["Clear all", "Redact all"] {
+            assert!(h.get_by_role_and_label(Role::Button, label).accesskit_node().is_disabled(), "{label} waits for a mark");
+        }
+    }
 
     /// The footer's Clear all and Redact all are disabled until there is a mark. Redact all is the accent pill, as
     /// Acrobat's is: enabled it fills with the accent, while disabled the shared `Button` dims that fill and takes the
