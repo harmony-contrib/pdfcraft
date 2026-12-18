@@ -377,7 +377,7 @@ impl PdfCraftApp {
             full_screen_fill: true,
             language: i18n::AUTO.to_string(),
             ui_scale: None,
-            title_bar_choice: Default::default(),
+            title_bar_choice: if cfg!(target_env = "ohos") { craft::window::policy::TitleBarPref::System } else { Default::default() },
             applied_title_bar: None,
             flatten_fill_sign_on_save: false,
             ask_to_lock_signatures: true,

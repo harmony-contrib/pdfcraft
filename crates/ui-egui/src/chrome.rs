@@ -4,12 +4,13 @@ use craft::behavior::IconId;
 use craft::keymap::CommandRef;
 use craft::menu::ThemeChoice;
 use craft::theme::ModeChoice;
+use craft::ui::bars::{Bar, BarKind};
 use craft::ui::buttons::{Button, IconButton};
 use craft::ui::contract::{Bind, Outcome as _, Props as _, Show as _, ShowContainer as _};
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::popover::DropVeil;
 use craft::ui::runtime::env::WindowKey;
-use craft::ui::shell::{AppShell, Slot, TitleBar};
+use craft::ui::shell::{AppShell, Slot, SlotSize, TitleBar};
 
 use crate::panes::Place;
 use crate::{PdfCraftApp, side_panels};
@@ -34,16 +35,27 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let fallback_rail = window_ui && !app.rail_controls_top && side_panels::rail_anchor(app).is_none();
     // The view controls in a bar above the document (#5240): the bar is its own row, so it never covers the page.
     let controls_bar = window_ui && app.rail_controls_top && app.active_ids().is_some() && !app.full_screen_document();
-    let out = AppShell::new(WindowKey::main())
+    let mut shell = AppShell::new(WindowKey::main())
         .toast_alignment(egui::Align2::CENTER_BOTTOM)
         .screen_mode(Bind::given(app.screen_mode))
         // A presentation shows the page and nothing else, so no reveal brings the bars back.
-        .allow_reveal(false)
+        .allow_reveal(false);
+    if cfg!(target_env = "ohos") {
+        // HarmonyOS 2in1 draws the native OS window titlebar above the window: keep the menu/mode
+        // bar directly underneath it, followed by a compact document-tab strip without window
+        // title-bar drag or caption chrome.
+        shell = shell
+            .top(Slot::new("modes").visible(modes_visible), |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui))
+            .top(Slot::new("documents").size(SlotSize::TabBar), |ui, _, app: &mut PdfCraftApp| document_bar(app, ui));
+    } else {
         // macOS with a right-to-left system language puts the traffic lights at the right: the title bar mirrors
         // with them, Home beside the lights and the tabs reading from the right (production 4448ee940).
-        .title_follows_lights(true)
-        .title_bar(|ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
-        .top(Slot::new("modes").visible(modes_visible), |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui))
+        shell = shell
+            .title_follows_lights(true)
+            .title_bar(|ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
+            .top(Slot::new("modes").visible(modes_visible), |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui));
+    }
+    let out = shell
         .top(Slot::new("view-rail-top").visible(controls_bar), |ui, _, app: &mut PdfCraftApp| {
             // A narrow window scrolls the row sideways, so every control stays reachable.
             egui::ScrollArea::horizontal().id_salt("view-rail-top").auto_shrink([false, true]).show(ui, |ui| {
@@ -94,45 +106,59 @@ fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The title bar: Home, the document tabs and Open, then the community, shortcuts, theme and
-/// Preferences buttons. The window's caption buttons are the bar's own.
-fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
-    let ctx = ui.ctx().clone();
-    let (theme_icon, theme_label) = match app.theme_preference {
+/// Leading content of the document strip: Home and the document tabs.
+fn document_strip_leading(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    let home = app.active.is_none() && !app.combine_showing();
+    if IconButton::new(IconId::new(HOME_ICON)).label(tl!("Home")).selected(home).show(ui).clicked() {
+        app.active = None;
+        app.combine_tab.focused = false;
+    }
+    doc_tabs::strip(app, ui, Place::Main);
+}
+
+/// Trailing utility actions of the document strip: community (upstream unbranded desktop only),
+/// keyboard shortcuts, theme switcher and Preferences.
+fn document_strip_trailing(show_community: bool, theme_preference: ModeChoice, ui: &mut egui::Ui) {
+    let (theme_icon, theme_label) = match theme_preference {
         ModeChoice::System => ("monitor", tl!("Use system setting")),
         ModeChoice::Light => ("sun", tl!("Light gray")),
         ModeChoice::Dark => ("moon", tl!("Dark gray")),
     };
     // The button names the choice it shows; a click steps to the next one.
     let theme_label = format!("{}: {theme_label}", tl!("Display theme"));
-    let embedded = app.embedded;
+    // One click to the community, from anywhere in the app (hidden in embedded, branded or OHOS builds, #2490).
+    if show_community {
+        Button::command("help.discord").label("Discord").icon(IconId::new("messages-square")).tooltip(tl!("Join the ArtCraft Discord")).show(ui);
+    }
+    IconButton::command(IconId::new("circle-help"), "help.shortcuts").show(ui);
+    let theme_button = IconButton::command(IconId::new(theme_icon), ThemeChoice::NextMode.command()).label(theme_label).show(ui);
+    let opener = theme_button.response().clone();
+    Menu::context(tl!("Appearance"), &opener).show(ui, |ui, _| {
+        let appearance = CommandRef::with_params("app.preferences", serde_json::json!({ "tab": "appearance" }));
+        MenuItem::command(appearance).label(tl!("Appearance settings…")).show(ui);
+    });
+    IconButton::command(IconId::new("settings"), "app.preferences").show(ui);
+}
+
+/// Compact document tab bar used under HarmonyOS's native OS titlebar, without app-drawn
+/// window-titlebar drag or caption chrome.
+fn document_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    let show_community = !app.embedded && app.branding.is_none() && !cfg!(target_env = "ohos");
+    let theme_preference = app.theme_preference;
+    Bar::new(tl!("Documents"), BarKind::Tool)
+        .trailing(|ui, _| document_strip_trailing(show_community, theme_preference, ui))
+        .show(ui, |ui, _| document_strip_leading(app, ui));
+}
+
+/// The title bar: Home, the document tabs and Open, then the community, shortcuts, theme and
+/// Preferences buttons. The window's caption buttons are the bar's own.
+fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let show_community = !app.embedded && app.branding.is_none() && !cfg!(target_env = "ohos");
+    let theme_preference = app.theme_preference;
     let out = TitleBar::new()
-        .trailing(|ui, _| {
-            // One click to the community, from anywhere in the app (hidden in embedded mode, #2490).
-            if !embedded {
-                Button::command("help.discord")
-                    .label("Discord")
-                    .icon(IconId::new("messages-square"))
-                    .tooltip(tl!("Join the ArtCraft Discord"))
-                    .show(ui);
-            }
-            IconButton::command(IconId::new("circle-help"), "help.shortcuts").show(ui);
-            let theme_button = IconButton::command(IconId::new(theme_icon), ThemeChoice::NextMode.command()).label(theme_label.clone()).show(ui);
-            let opener = theme_button.response().clone();
-            Menu::context(tl!("Appearance"), &opener).show(ui, |ui, _| {
-                let appearance = CommandRef::with_params("app.preferences", serde_json::json!({ "tab": "appearance" }));
-                MenuItem::command(appearance).label(tl!("Appearance settings…")).show(ui);
-            });
-            IconButton::command(IconId::new("settings"), "app.preferences").show(ui);
-        })
-        .show(ui, |ui, _| {
-            let home = app.active.is_none() && !app.combine_showing();
-            if IconButton::new(IconId::new(HOME_ICON)).label(tl!("Home")).selected(home).show(ui).clicked() {
-                app.active = None;
-                app.combine_tab.focused = false;
-            }
-            doc_tabs::strip(app, ui, Place::Main);
-        })
+        .trailing(|ui, _| document_strip_trailing(show_community, theme_preference, ui))
+        .show(ui, |ui, _| document_strip_leading(app, ui))
         .output;
     if out.close_requested {
         app.request_quit(&ctx);
