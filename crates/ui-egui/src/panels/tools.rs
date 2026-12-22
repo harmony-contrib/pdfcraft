@@ -284,6 +284,15 @@ pub(crate) fn has_footer(app: &PdfCraftApp) -> bool {
     app.left == LeftPanel::Tool("redact") && !(app.active.is_some() && crate::organize_panel::showing(app))
 }
 
+/// Whether the footer's mark actions (Clear all, Redact all) can run: the open document has at least one mark.
+fn marks_actionable(marks: usize) -> bool {
+    marks > 0
+}
+
+/// The variant the footer's Redact all paints: the accent pill. Disabled, the shared `Button` keeps that shape and
+/// fills it with the accent dimmed, with the muted disabled ink, instead of looking like an accent that can be pressed.
+const REDACT_ALL_VARIANT: Variant = Variant::PRIMARY;
+
 /// The Tools panel's pinned footer: Redact a PDF's mark count, Clear all and Redact all, in view while the body
 /// scrolls, as production pinned them.
 pub(crate) fn footer(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
@@ -299,13 +308,79 @@ pub(crate) fn footer(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         );
     }
     let mut run = None;
-    if Button::new(tl!("Clear all").to_owned()).enabled(marks > 0).show(ui).clicked() {
+    if Button::new(tl!("Clear all").to_owned()).enabled(marks_actionable(marks)).show(ui).clicked() {
         run = Some("redact.clear");
     }
-    if Button::new(tl!("Redact all").to_owned()).enabled(marks > 0).show(ui).clicked() {
+    if Button::new(tl!("Redact all").to_owned()).variant(REDACT_ALL_VARIANT).enabled(marks_actionable(marks)).show(ui).clicked() {
         run = Some("redact.apply");
     }
     if let Some(cmd) = run {
         app.run_command(ui.ctx(), cmd);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{REDACT_ALL_VARIANT, marks_actionable};
+    use craft::theme::Rgba;
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT as _, Queryable};
+
+    use crate::LeftPanel;
+
+    /// The footer's real buttons take their enabled state from the open document's marks: a document without one
+    /// shows Clear all and Redact all disabled, so a press cannot run the command. This is the wiring the palette
+    /// test above cannot see.
+    #[test]
+    fn footer_buttons_are_disabled_until_the_document_has_a_mark() {
+        let wake = craft::host::Wake::none();
+        let (intake, _) = craft::platform::open::FileIntake::new(wake.clone());
+        let clipboard = craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::EventClipboard::new(|| 0, |_| Ok(0)));
+        let watch = craft::platform::watch::FileWatch::new(wake.clone()).inline();
+        let services = crate::AppServices::new(wake, clipboard, None, None, intake, watch);
+        let info = craft::host::AppInfo { id: "pdfcraft", name: "PdfCraft", version: "0" };
+        let mut app = crate::PdfCraftApp::with_host(std::sync::Arc::new(craft::host::Host::builder(info).build()), services);
+        let ctx = egui::Context::default();
+        crate::PdfCraftApp::install_runtime(&ctx);
+        let bytes = pdfcraft_engine::Session::new().create_from_text("t", "Hello").unwrap().to_vec();
+        app.open_bytes(&ctx, "a.pdf", None, bytes).unwrap();
+        app.left = LeftPanel::Tool("redact");
+        assert_eq!(app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|d| d.redaction_marks()), Some(0));
+
+        let mut h = Harness::new_ui_state(|ui, app: &mut crate::PdfCraftApp| super::footer(app, ui), app);
+        h.run_steps(2);
+        for label in ["Clear all", "Redact all"] {
+            assert!(h.get_by_role_and_label(Role::Button, label).accesskit_node().is_disabled(), "{label} waits for a mark");
+        }
+    }
+
+    /// The footer's Clear all and Redact all are disabled until there is a mark. Redact all is the accent pill, as
+    /// Acrobat's is: enabled it fills with the accent, while disabled the shared `Button` dims that fill and takes the
+    /// muted disabled ink. An earlier hand-drawn pill skipped the enabled check and kept the accent fill and normal ink,
+    /// so a disabled Redact all looked pressable.
+    #[test]
+    fn disabled_pill_uses_muted_palette() {
+        assert!(!marks_actionable(0), "no marks: Clear all and Redact all cannot run");
+        assert!(marks_actionable(1), "one mark lets them run");
+
+        let ctx = egui::Context::default();
+        let mut tokens = None;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            tokens = Some(craft::ui::runtime::env::Env::of(ui).tokens.clone());
+        });
+        // The framework panics on a `TexturesDelta` dropped unapplied; a test paints nothing, so clear it.
+        out.textures_delta.clear();
+        let t = tokens.expect("a pass resolves the theme tokens");
+
+        let redact = REDACT_ALL_VARIANT.resolve(&t);
+        assert_eq!(redact.fill.rest, t.color.accent.strong, "enabled, Redact all is the accent pill");
+        assert_eq!(redact.text.disabled, t.color.text.disabled, "disabled, its label takes the muted disabled ink");
+        assert_ne!(redact.text.disabled, t.color.text.on_strong, "the enabled accent ink no longer shows");
+        assert_ne!(redact.fill.disabled, redact.fill.rest, "and its accent fill is dimmed");
+
+        let clear = craft::theme::Variant::SECONDARY.resolve(&t);
+        assert_eq!(clear.fill.disabled, Rgba::TRANSPARENT, "a disabled Clear all draws no fill");
+        assert_eq!(clear.text.disabled, t.color.text.disabled, "and its label is quieted too");
     }
 }
